@@ -48,6 +48,9 @@
   <section id="armario">
     <div class="row">
       <button class="btn primary" id="novaPeca">+ Nova peça</button>
+      <button class="btn primary" id="lote">📷 Várias fotos</button>
+      <input type="file" accept="image/*" multiple id="fotosLote" hidden>
+      <button class="btn" id="classificarIA" hidden></button>
       <input id="busca" placeholder="Buscar (nome, cor, etiqueta)">
       <select id="filtroCat"><option value="">Todas as categorias</option></select>
       <select id="filtroEst"><option value="">Todas as estações</option></select>
@@ -155,25 +158,46 @@ function comprimir(file) {
   });
 }
 
-$('#novaPeca').onclick = () => { $('#formPeca').reset(); $('#dlg').showModal(); };
+// Peça sem categoria = enviada em lote e ainda não classificada
+const pendentes = () => db.pecas.filter(p => !p.categoria);
+let editId = null;
+$('#novaPeca').onclick = () => { editId = null; $('#formPeca').reset(); $('#dlg h3').textContent = 'Nova peça'; $('#dlg').showModal(); };
+function editar(p) {
+  editId = p.id; const f = $('#formPeca'); f.reset();
+  $('#dlg h3').textContent = 'Editar peça';
+  f.nome.value = p.nome; f.categoria.value = p.categoria || CATS[0]; f.cor.value = p.cor; f.estacao.value = p.estacao; f.tags.value = p.tags.join(', ');
+  $('#dlg').showModal();
+}
 $('#dlg').onclose = async () => {
   if ($('#dlg').returnValue !== 'ok') return;
   const f = new FormData($('#formPeca'));
   const file = $('#foto').files[0];
-  db.pecas.push({
-    id: crypto.randomUUID(),
+  const dados = {
     nome: f.get('nome').trim(), categoria: f.get('categoria'), cor: f.get('cor'), estacao: f.get('estacao'),
     tags: f.get('tags').split(',').map(t => t.trim().toLowerCase()).filter(Boolean),
-    foto: file ? await comprimir(file) : '', usos: 0, criada: Date.now()
-  });
+  };
+  if (file) dados.foto = await comprimir(file);
+  const p = db.pecas.find(x => x.id === editId);
+  if (p) Object.assign(p, dados);
+  else db.pecas.push({ id: crypto.randomUUID(), foto: '', usos: 0, criada: Date.now(), ...dados });
+  db.salvar(); render();
+};
+
+$('#lote').onclick = () => $('#fotosLote').click();
+$('#fotosLote').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (const file of files) {
+    db.pecas.push({ id: crypto.randomUUID(), nome: '', categoria: '', cor: '#cccccc', estacao: 'Todas', tags: [], foto: await comprimir(file), usos: 0, criada: Date.now() });
+  }
   db.salvar(); render();
 };
 
 function card(p, extra = '') {
   return `<div class="item ${selecionadas.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
     ${extra}<img src="${p.foto || ''}" alt="${esc(p.nome)}">
-    <div class="info"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}
-    <small>${p.categoria} · ${p.estacao}${p.tags.length ? ' · ' + esc(p.tags.join(', ')) : ''}</small></div></div>`;
+    <div class="info">${p.categoria ? `<span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}
+    <small>${p.categoria} · ${p.estacao}${p.tags.length ? ' · ' + esc(p.tags.join(', ')) : ''}</small>`
+    : '<span style="color:#c0392b">⚠ Sem classificação</span><small>Toque para classificar</small>'}</div></div>`;
 }
 
 function filtradas() {
@@ -186,6 +210,9 @@ function render() {
   const lista = filtradas();
   $('#gridPecas').innerHTML = lista.length ? lista.map(p => card(p, '<button class="del" title="Excluir">✕</button>')).join('')
     : '<div class="empty">Nenhuma peça ainda. Clique em “+ Nova peça”.</div>';
+  const np = pendentes().length;
+  $('#classificarIA').hidden = !np;
+  if (!$('#classificarIA').disabled) $('#classificarIA').textContent = `✨ Classificar ${np} pendente(s) com IA`;
   const nunca = db.pecas.filter(p => !p.usos).length;
   $('#stats').innerHTML = `<div><b>${db.pecas.length}</b>peças</div><div><b>${db.looks.length}</b>looks</div><div><b>${nunca}</b>nunca usadas</div>`;
   $('#gridSelecao').innerHTML = db.pecas.map(p => card(p)).join('') || '<div class="empty">Cadastre peças primeiro.</div>';
@@ -198,8 +225,9 @@ function render() {
 }
 
 $('#gridPecas').onclick = e => {
-  if (!e.target.classList.contains('del')) return;
-  const id = e.target.closest('.item').dataset.id;
+  const it = e.target.closest('.item'); if (!it) return;
+  const id = it.dataset.id;
+  if (!e.target.classList.contains('del')) return editar(db.pecas.find(p => p.id === id));
   if (!confirm('Excluir esta peça?')) return;
   db.pecas = db.pecas.filter(p => p.id !== id);
   db.looks.forEach(l => l.pecas = l.pecas.filter(x => x !== id));
@@ -253,9 +281,27 @@ $('#analisarIA').onclick = e => comIA(e.target, async () => {
   if (/^#[0-9a-f]{6}$/i.test(r.cor)) f.cor.value = r.cor;
 });
 
+$('#classificarIA').onclick = async e => {
+  const btn = e.target, lista = pendentes();
+  btn.disabled = true;
+  try {
+    for (const [i, p] of lista.entries()) {
+      btn.textContent = `Classificando ${i + 1} de ${lista.length}…`;
+      if (!p.foto) continue;
+      const r = await StylistAI.analisarPeca(p.foto);
+      p.nome = r.nome || ''; p.tags = r.tags || [];
+      p.categoria = CATS.includes(r.categoria) ? r.categoria : 'Acessório';
+      if (ESTS.includes(r.estacao)) p.estacao = r.estacao;
+      if (/^#[0-9a-f]{6}$/i.test(r.cor)) p.cor = r.cor;
+      db.salvar(); render(); // salva a cada peça: se cair no meio, não perde o que já foi feito
+    }
+  } catch (err) { alert(err.message); }
+  btn.disabled = false; render();
+};
+
 $('#lookIA').onclick = e => comIA(e.target, async () => {
   if (!db.pecas.length) throw new Error('Cadastre peças primeiro.');
-  const r = await StylistAI.sugerirLook(db.pecas, { ocasiao: $('#ocasiaoLook').value, clima: $('#climaLook').value });
+  const r = await StylistAI.sugerirLook(db.pecas.filter(p => p.categoria), { ocasiao: $('#ocasiaoLook').value, clima: $('#climaLook').value });
   selecionadas = new Set(r.ids);
   $('#nomeLook').value = r.nome || '';
   $('#explicacaoIA').hidden = false; $('#explicacaoIA').textContent = r.explicacao || '';
