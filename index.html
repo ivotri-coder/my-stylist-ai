@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Stylist AI</title>
+<style>
+  :root { --bg:#faf7f2; --card:#fff; --ink:#222; --muted:#888; --acc:#8a5a44; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:16px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #eee; background:var(--card); position:sticky; top:0; z-index:1; }
+  h1 { font-size:20px; margin:0 auto 0 0; }
+  nav button, .btn { border:1px solid var(--acc); background:none; color:var(--acc); padding:8px 14px; border-radius:20px; cursor:pointer; font-size:14px; }
+  nav button.on, .btn.primary { background:var(--acc); color:#fff; }
+  main { padding:20px; max-width:1100px; margin:auto; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; align-items:center; }
+  input, select, textarea { padding:8px 10px; border:1px solid #ddd; border-radius:8px; font:inherit; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px,1fr)); gap:14px; }
+  .item { background:var(--card); border-radius:12px; overflow:hidden; box-shadow:0 1px 3px #0001; position:relative; }
+  .item img { width:100%; aspect-ratio:3/4; object-fit:cover; display:block; background:#eee; }
+  .item .info { padding:8px 10px; font-size:13px; }
+  .item .info small { color:var(--muted); display:block; }
+  .item.sel { outline:3px solid var(--acc); }
+  .item .del { position:absolute; top:6px; right:6px; border:none; background:#fffd; border-radius:50%; width:26px; height:26px; cursor:pointer; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; border:1px solid #ccc; vertical-align:middle; margin-right:4px; }
+  dialog { border:none; border-radius:14px; padding:20px; width:min(420px, 92vw); }
+  dialog form { display:flex; flex-direction:column; gap:10px; }
+  .look { background:var(--card); border-radius:12px; padding:12px; margin-bottom:14px; }
+  .look .thumbs { display:flex; gap:6px; overflow-x:auto; margin-top:8px; }
+  .look .thumbs img { width:70px; height:93px; object-fit:cover; border-radius:6px; }
+  .empty { color:var(--muted); text-align:center; padding:40px; }
+  .stats div { background:var(--card); border-radius:12px; padding:14px 18px; }
+  .stats b { font-size:22px; display:block; }
+  .ai-box { background:#f1e9e3; border-radius:12px; padding:16px; color:#6b4a3a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>👗 My Stylist AI</h1>
+  <nav>
+    <button data-tab="armario" class="on">Guarda-roupa</button>
+    <button data-tab="looks">Looks</button>
+    <button data-tab="consultor">Consultor</button>
+  </nav>
+</header>
+<main>
+  <!-- GUARDA-ROUPA -->
+  <section id="armario">
+    <div class="row">
+      <button class="btn primary" id="novaPeca">+ Nova peça</button>
+      <input id="busca" placeholder="Buscar (nome, cor, etiqueta)">
+      <select id="filtroCat"><option value="">Todas as categorias</option></select>
+      <select id="filtroEst"><option value="">Todas as estações</option></select>
+    </div>
+    <div class="row stats" id="stats"></div>
+    <div class="grid" id="gridPecas"></div>
+  </section>
+
+  <!-- LOOKS -->
+  <section id="looks" hidden>
+    <div class="row">
+      <input id="nomeLook" placeholder="Nome do look (ex.: Consultório sexta)">
+      <input id="ocasiaoLook" placeholder="Ocasião">
+      <button class="btn primary" id="salvarLook">Salvar look com as peças selecionadas</button>
+      <button class="btn" id="lookAleatorio">🎲 Look aleatório</button>
+      <input id="climaLook" placeholder="Clima (ex.: 30°C, sol)">
+      <button class="btn primary" id="lookIA">✨ Sugerir look com IA</button>
+    </div>
+    <div id="explicacaoIA" class="ai-box" hidden></div>
+    <p style="color:var(--muted);font-size:13px">Toque nas peças para selecionar.</p>
+    <div class="grid" id="gridSelecao"></div>
+    <h3>Looks salvos</h3>
+    <div id="listaLooks"></div>
+  </section>
+
+  <!-- CONSULTOR (IA) -->
+  <section id="consultor" hidden>
+    <div class="ai-box">
+      <b>Configuração</b>
+      <div class="row" style="margin:8px 0 0">
+        <input id="apiKey" type="password" placeholder="Chave da API Anthropic (sk-ant-…)" style="flex:1">
+        <button class="btn" id="salvarKey">Salvar chave</button>
+      </div>
+      <textarea id="perfil" rows="2" style="width:100%;margin-top:8px" placeholder="Seu perfil: idade, tipo físico, tom de pele, profissão, estilo que gosta…"></textarea>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <input id="pergunta" placeholder="Ex.: O que usar num casamento de dia?" style="flex:1">
+      <button class="btn primary" id="perguntar">Perguntar</button>
+    </div>
+    <div id="resposta" class="look" style="white-space:pre-wrap" hidden></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="formPeca">
+    <h3 style="margin:0">Nova peça</h3>
+    <input type="file" accept="image/*" id="foto">
+    <button type="button" class="btn" id="analisarIA">✨ Preencher com IA a partir da foto</button>
+    <input name="nome" placeholder="Nome (ex.: Camisa linho azul)" required>
+    <select name="categoria" required></select>
+    <label>Cor principal <input type="color" name="cor" value="#1f3a5f"></label>
+    <select name="estacao"></select>
+    <input name="tags" placeholder="Etiquetas separadas por vírgula (casual, trabalho…)">
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn" value="cancel" formnovalidate>Cancelar</button>
+      <button class="btn primary" value="ok">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="ai.js"></script>
+<script>
+const CATS = ['Camisa','Camiseta','Polo','Calça','Bermuda','Blazer','Jaqueta','Suéter','Sapato','Tênis','Acessório'];
+const ESTS = ['Todas','Verão','Inverno','Meia-estação'];
+// shortcut: localStorage (~5 MB, ~150 fotos comprimidas); migrar para IndexedDB se o acervo crescer.
+const db = {
+  pecas: JSON.parse(localStorage.getItem('pecas') || '[]'),
+  looks: JSON.parse(localStorage.getItem('looks') || '[]'),
+  salvar() {
+    try { localStorage.setItem('pecas', JSON.stringify(this.pecas)); localStorage.setItem('looks', JSON.stringify(this.looks)); }
+    catch (e) { alert('Armazenamento cheio — remova algumas peças. Nada novo foi salvo.'); throw e; }
+  }
+};
+const $ = s => document.querySelector(s);
+const opts = (sel, arr, first) => sel.innerHTML = (first ? `<option value="">${first}</option>` : '') + arr.map(x => `<option>${x}</option>`).join('');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let selecionadas = new Set();
+
+opts($('#filtroCat'), CATS, 'Todas as categorias');
+opts($('#filtroEst'), ESTS, 'Todas as estações');
+opts($('[name=categoria]'), CATS);
+opts($('[name=estacao]'), ESTS);
+
+// Abas
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== b.dataset.tab);
+  render();
+});
+
+// Reduz a foto para caber no armazenamento
+function comprimir(file) {
+  return new Promise((ok, err) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      ok(c.toDataURL('image/jpeg', 0.75));
+    };
+    img.onerror = err;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+$('#novaPeca').onclick = () => { $('#formPeca').reset(); $('#dlg').showModal(); };
+$('#dlg').onclose = async () => {
+  if ($('#dlg').returnValue !== 'ok') return;
+  const f = new FormData($('#formPeca'));
+  const file = $('#foto').files[0];
+  db.pecas.push({
+    id: crypto.randomUUID(),
+    nome: f.get('nome').trim(), categoria: f.get('categoria'), cor: f.get('cor'), estacao: f.get('estacao'),
+    tags: f.get('tags').split(',').map(t => t.trim().toLowerCase()).filter(Boolean),
+    foto: file ? await comprimir(file) : '', usos: 0, criada: Date.now()
+  });
+  db.salvar(); render();
+};
+
+function card(p, extra = '') {
+  return `<div class="item ${selecionadas.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
+    ${extra}<img src="${p.foto || ''}" alt="${esc(p.nome)}">
+    <div class="info"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}
+    <small>${p.categoria} · ${p.estacao}${p.tags.length ? ' · ' + esc(p.tags.join(', ')) : ''}</small></div></div>`;
+}
+
+function filtradas() {
+  const q = $('#busca').value.toLowerCase(), c = $('#filtroCat').value, e = $('#filtroEst').value;
+  return db.pecas.filter(p => (!c || p.categoria === c) && (!e || p.estacao === e || p.estacao === 'Todas')
+    && (!q || [p.nome, p.cor, ...p.tags].join(' ').toLowerCase().includes(q)));
+}
+
+function render() {
+  const lista = filtradas();
+  $('#gridPecas').innerHTML = lista.length ? lista.map(p => card(p, '<button class="del" title="Excluir">✕</button>')).join('')
+    : '<div class="empty">Nenhuma peça ainda. Clique em “+ Nova peça”.</div>';
+  const nunca = db.pecas.filter(p => !p.usos).length;
+  $('#stats').innerHTML = `<div><b>${db.pecas.length}</b>peças</div><div><b>${db.looks.length}</b>looks</div><div><b>${nunca}</b>nunca usadas</div>`;
+  $('#gridSelecao').innerHTML = db.pecas.map(p => card(p)).join('') || '<div class="empty">Cadastre peças primeiro.</div>';
+  $('#listaLooks').innerHTML = db.looks.map(l => `<div class="look" data-id="${l.id}">
+      <b>${esc(l.nome)}</b> <small style="color:var(--muted)">${esc(l.ocasiao || '')} · usado ${l.usos}x</small>
+      <button class="btn" data-acao="usei" style="float:right;margin-left:6px">Usei hoje</button>
+      <button class="btn" data-acao="del" style="float:right">Excluir</button>
+      <div class="thumbs">${l.pecas.map(id => db.pecas.find(p => p.id === id)).filter(Boolean).map(p => `<img src="${p.foto}" title="${esc(p.nome)}">`).join('')}</div>
+    </div>`).join('') || '<div class="empty">Nenhum look salvo.</div>';
+}
+
+$('#gridPecas').onclick = e => {
+  if (!e.target.classList.contains('del')) return;
+  const id = e.target.closest('.item').dataset.id;
+  if (!confirm('Excluir esta peça?')) return;
+  db.pecas = db.pecas.filter(p => p.id !== id);
+  db.looks.forEach(l => l.pecas = l.pecas.filter(x => x !== id));
+  db.salvar(); render();
+};
+$('#gridSelecao').onclick = e => {
+  const it = e.target.closest('.item'); if (!it) return;
+  selecionadas.has(it.dataset.id) ? selecionadas.delete(it.dataset.id) : selecionadas.add(it.dataset.id);
+  render();
+};
+$('#salvarLook').onclick = () => {
+  if (!selecionadas.size) return alert('Selecione ao menos uma peça.');
+  db.looks.unshift({ id: crypto.randomUUID(), nome: $('#nomeLook').value || 'Look sem nome', ocasiao: $('#ocasiaoLook').value, pecas: [...selecionadas], usos: 0 });
+  selecionadas.clear(); $('#nomeLook').value = $('#ocasiaoLook').value = '';
+  db.salvar(); render();
+};
+// Sem IA: sorteia 1 peça de cima, 1 de baixo e 1 calçado
+$('#lookAleatorio').onclick = () => {
+  const grupos = [['Camisa','Camiseta','Polo'], ['Calça','Bermuda'], ['Sapato','Tênis']];
+  selecionadas = new Set(grupos.map(g => db.pecas.filter(p => g.includes(p.categoria)))
+    .filter(a => a.length).map(a => a[Math.floor(Math.random() * a.length)].id));
+  render();
+};
+$('#listaLooks').onclick = e => {
+  const acao = e.target.dataset.acao; if (!acao) return;
+  const l = db.looks.find(x => x.id === e.target.closest('.look').dataset.id);
+  if (acao === 'del') { if (!confirm('Excluir este look?')) return; db.looks = db.looks.filter(x => x !== l); }
+  else { l.usos++; db.pecas.filter(p => l.pecas.includes(p.id)).forEach(p => p.usos++); }
+  db.salvar(); render();
+};
+['#busca', '#filtroCat', '#filtroEst'].forEach(s => $(s).oninput = render);
+
+// ---- IA ----
+async function comIA(btn, fn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Pensando…';
+  try { await fn(); } catch (e) { alert(e.message); } finally { btn.disabled = false; btn.textContent = txt; }
+}
+$('#apiKey').value = localStorage.getItem('apiKey') || '';
+$('#perfil').value = localStorage.getItem('perfil') || '';
+$('#salvarKey').onclick = () => { localStorage.setItem('apiKey', $('#apiKey').value.trim()); alert('Chave salva neste navegador.'); };
+$('#perfil').onchange = () => localStorage.setItem('perfil', $('#perfil').value);
+
+$('#analisarIA').onclick = e => comIA(e.target, async () => {
+  const file = $('#foto').files[0];
+  if (!file) throw new Error('Escolha a foto primeiro.');
+  const r = await StylistAI.analisarPeca(await comprimir(file));
+  const f = $('#formPeca');
+  f.nome.value = r.nome || ''; f.tags.value = (r.tags || []).join(', ');
+  if (CATS.includes(r.categoria)) f.categoria.value = r.categoria;
+  if (ESTS.includes(r.estacao)) f.estacao.value = r.estacao;
+  if (/^#[0-9a-f]{6}$/i.test(r.cor)) f.cor.value = r.cor;
+});
+
+$('#lookIA').onclick = e => comIA(e.target, async () => {
+  if (!db.pecas.length) throw new Error('Cadastre peças primeiro.');
+  const r = await StylistAI.sugerirLook(db.pecas, { ocasiao: $('#ocasiaoLook').value, clima: $('#climaLook').value });
+  selecionadas = new Set(r.ids);
+  $('#nomeLook').value = r.nome || '';
+  $('#explicacaoIA').hidden = false; $('#explicacaoIA').textContent = r.explicacao || '';
+  render();
+});
+
+$('#perguntar').onclick = e => comIA(e.target, async () => {
+  if (!$('#pergunta').value.trim()) return;
+  $('#resposta').hidden = false; $('#resposta').textContent = '…';
+  $('#resposta').textContent = await StylistAI.consultar($('#pergunta').value, db.pecas);
+});
+render();
+</script>
+</body>
+</html>
